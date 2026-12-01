@@ -1,7 +1,7 @@
 import random
 import pandas as pd
 import streamlit as st
-from sim_engine import PRESETS, clean_rna_sequence, run_cohort, translate_with_frameshift
+from sim-engine import PRESETS, clean_rna_sequence, run_cohort, translate_with_frameshift
 
 st.set_page_config(page_title="FrameSwitch Sim", page_icon="🧬", layout="wide")
 
