@@ -4,6 +4,112 @@ import streamlit as st
 
 st.set_page_config(page_title="FrameSwitch Sim", page_icon="🧬", layout="wide")
 
+st.markdown(
+    """
+    <style>
+        .stApp {
+            background:
+                radial-gradient(circle at 12% 10%, rgba(34, 211, 238, 0.08), transparent 36%),
+                radial-gradient(circle at 88% 15%, rgba(251, 113, 133, 0.08), transparent 38%),
+                #090d16;
+            color: #e2e8f0;
+        }
+        [data-testid="stSidebar"] {
+            background: #0d1322;
+            border-right: 1px solid rgba(148, 163, 184, 0.14);
+        }
+        .hero-card {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(17, 24, 39, 0.78));
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            border-radius: 16px;
+            padding: 1.25rem 1.4rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        }
+        .hero-badge {
+            display: inline-block;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #22d3ee;
+            background: rgba(34, 211, 238, 0.12);
+            border: 1px solid rgba(34, 211, 238, 0.3);
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            margin-bottom: 0.55rem;
+        }
+        .hero-title {
+            font-size: 1.65rem;
+            font-weight: 800;
+            line-height: 1.2;
+            margin: 0 0 0.35rem 0;
+            color: #f8fafc;
+        }
+        .hero-sub {
+            color: #94a3b8;
+            font-size: 0.95rem;
+            margin: 0;
+        }
+        .verdict-pass {
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #a7f3d0;
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            margin: 0.6rem 0 1rem 0;
+            font-size: 0.92rem;
+        }
+        .verdict-warn {
+            background: rgba(251, 113, 133, 0.12);
+            border: 1px solid rgba(251, 113, 133, 0.4);
+            color: #fecdd3;
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            margin: 0.6rem 0 1rem 0;
+            font-size: 0.92rem;
+        }
+        .rna-ribbon {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            padding: 0.8rem;
+            background: #0b101d;
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 12px;
+            margin: 0.5rem 0 1rem 0;
+        }
+        .nt-box {
+            width: 28px;
+            height: 36px;
+            border-radius: 7px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: monospace;
+            font-weight: 700;
+            font-size: 0.85rem;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .nt-idx {
+            font-size: 0.55rem;
+            opacity: 0.65;
+            line-height: 1;
+        }
+        .nt-A { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+        .nt-U { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+        .nt-G { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+        .nt-C { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+        .nt-slip {
+            outline: 2px solid #fb7185;
+            box-shadow: 0 0 10px rgba(251, 113, 133, 0.55);
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 CODON_TABLE = {
     "UUU": "F", "UUC": "F", "UUA": "L", "UUG": "L",
     "CUU": "L", "CUC": "L", "CUA": "L", "CUG": "L",
@@ -24,6 +130,7 @@ CODON_TABLE = {
 }
 
 PRESETS = {
+    "High-Selectivity Kill-Switch": "AUGUUUUUUAUAAUGGCUGGCUGGCUGGCAUGGCUGGCUAA",
     "Default Slippery Switch": "AUGGCUUUUUUUAAUGGCUGGCUGAUAA",
     "No Slippery Motif (Control)": "AUGGCUACGUACUAAUGGCUGGCUGAUAA",
     "Poly-A Slippery Variant": "AUGGCUAAAAAAUAAUGGCUGGCUGAUAA",
@@ -32,6 +139,19 @@ PRESETS = {
 
 def clean_rna_sequence(rna: str) -> str:
     return "".join(ch for ch in rna.upper().replace("T", "U") if ch in "ACGU")
+
+
+def render_rna_ribbon(rna: str, slip_site: int | None) -> str:
+    tiles = []
+    for idx, base in enumerate(rna):
+        slip_cls = " nt-slip" if slip_site is not None and idx == slip_site else ""
+        tiles.append(
+            f'<div class="nt-box nt-{base}{slip_cls}">'
+            f'<span class="nt-idx">{idx}</span>'
+            f"<span>{base}</span>"
+            f"</div>"
+        )
+    return f'<div class="rna-ribbon">{"".join(tiles)}</div>'
 
 
 def translate_with_frameshift(
@@ -52,20 +172,19 @@ def translate_with_frameshift(
         is_slippery = len(set(window)) <= 2 and len(window) >= 6
         slipped_this_step = False
 
+        codon = clean_rna[i : i + 3]
+        if len(codon) < 3:
+            break
+
         if not shifted and slip_site is None:
             effective_prob = min(
                 slip_prob * (slippery_multiplier if is_slippery else 1.0),
                 0.95,
             )
             if rng.random() < effective_prob:
-                i = max(0, i - 1)
                 shifted = True
                 slip_site = i
                 slipped_this_step = True
-
-        codon = clean_rna[i : i + 3]
-        if len(codon) < 3:
-            break
 
         aa = CODON_TABLE.get(codon, "X")
         protein.append(aa)
@@ -80,7 +199,8 @@ def translate_with_frameshift(
 
         if aa == "*":
             break
-        i += 3
+
+        i += 2 if slipped_this_step else 3
 
     peptide = "".join(protein)
     payload_length = len(peptide.rstrip("*"))
@@ -122,14 +242,22 @@ def run_cohort(
     }
 
 
-st.title("🧬 FrameSwitch Sim — Ribosomal Frameshift Kill-Switch Explorer")
-st.caption(
-    "Interactive toy simulator exploring how -1 ribosomal frameshifting in cancer-like states "
-    "can activate a synthetic payload while testing safety margins against healthy-cell leakiness."
+st.markdown(
+    """
+    <div class="hero-card">
+        <div class="hero-badge">Synthetic Bio-Circuit Sandbox</div>
+        <h1 class="hero-title">🧬 FrameSwitch Sim</h1>
+        <p class="hero-sub">
+            Modeling -1 ribosomal frameshifting as a cancer-selective kill-switch while stress-testing
+            healthy-cell leakiness and therapeutic selectivity.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 with st.sidebar:
-    st.header("Simulation Parameters")
+    st.header("Circuit & Ribosome Controls")
     preset_name = st.selectbox("Sequence Preset", list(PRESETS.keys()))
     rna_input = st.text_area(
         "RNA Sequence (A, C, G, U/T)",
@@ -183,10 +311,23 @@ max_healthy_pct = st.slider(
     "Max Acceptable Healthy Activation (%)",
     min_value=0.1,
     max_value=10.0,
-    value=1.0,
+    value=2.7,
     step=0.1,
 )
 max_healthy_rate = max_healthy_pct / 100.0
+
+if healthy_stats["activation_rate"] <= max_healthy_rate:
+    st.markdown(
+        f'<div class="verdict-pass"><strong>Safety Check Passed:</strong> Baseline healthy activation '
+        f'({healthy_stats["activation_rate"]:.2%}) is within your {max_healthy_pct:.1f}% leak ceiling.</div>',
+        unsafe_allow_html=True,
+    )
+else:
+    st.markdown(
+        f'<div class="verdict-warn"><strong>Leakage Warning:</strong> Baseline healthy activation '
+        f'({healthy_stats["activation_rate"]:.2%}) exceeds your {max_healthy_pct:.1f}% leak ceiling.</div>',
+        unsafe_allow_html=True,
+    )
 
 multipliers = [2.0, 4.0, 6.0, 8.0, 10.0]
 sweep_rows = []
@@ -252,6 +393,8 @@ single = translate_with_frameshift(
     random.Random(trace_seed),
 )
 triggered_now = single["shifted"] and single["payload_length"] >= min_len
+
+st.markdown(render_rna_ribbon(clean_check, single["slip_site"]), unsafe_allow_html=True)
 
 st.write(
     f"**Peptide Produced:** `{single['peptide']}` "
