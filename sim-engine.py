@@ -118,3 +118,4 @@ def run_cohort(
         "shift_rate": shifted_count / trials,
         "avg_length": sum(lengths) / len(lengths) if lengths else 0.0,
     }
+#
