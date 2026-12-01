@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 from sim_engine import PRESETS, clean_rna_sequence, run_cohort, translate_with_frameshift
 
+# TODO: clean this up later, quick hack for page setup
 st.set_page_config(page_title="FrameSwitch Sim", page_icon="🧬", layout="wide")
 
 st.markdown(
@@ -163,6 +164,7 @@ if len(clean_check) < 3:
     st.error("Please enter at least 3 valid nucleotides (A, C, G, U, or T).")
     st.stop()
 
+# why does this take so long sometimes? optimize later if needed
 healthy_stats = run_cohort(clean_check, healthy_prob, slip_mult, min_len, trials, seed)
 cancer_stats = run_cohort(clean_check, cancer_prob, slip_mult, min_len, trials, seed + 1)
 
