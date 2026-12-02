@@ -1,3 +1,4 @@
+import math
 import random
 from typing import Any
 
@@ -27,9 +28,25 @@ PRESETS: dict[str, str] = {
     "Poly-A Slippery Variant": "AUGGCUAAAAAAUAAUGGCUGGCUGAUAA",
 }
 
+# How the kill-switch trigger measures "payload length":
+#   "total"     - every residue in the chain (the original rule)
+#   "post_slip" - only residues made AFTER the slip, i.e. the shifted-frame part
+LENGTH_MODES = ("total", "post_slip")
+
 
 def clean_rna_sequence(rna: str) -> str:
     return "".join(ch for ch in rna.upper().replace("T", "U") if ch in "ACGU")
+
+
+def wilson_ci(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a proportion (z=1.96)."""
+    if n <= 0:
+        return (0.0, 0.0)
+    p = successes / n
+    denom = 1.0 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
 
 
 def translate_with_frameshift(
@@ -42,6 +59,7 @@ def translate_with_frameshift(
     i = 0
     shifted = False
     slip_site: int | None = None
+    slip_residue_count = 0  # residues produced up to and including the slip step
     steps: list[dict[str, Any]] = []
     protein: list[str] = []
 
@@ -66,6 +84,8 @@ def translate_with_frameshift(
 
         aa = CODON_TABLE.get(codon, "X")
         protein.append(aa)
+        if slipped_this_step:
+            slip_residue_count = len(protein)
         steps.append({
             "Pos": i,
             "Codon": codon,
@@ -82,10 +102,13 @@ def translate_with_frameshift(
 
     peptide = "".join(protein)
     payload_length = len(peptide.rstrip("*"))
+    # residues made in the shifted frame only (0 if no slip happened)
+    shifted_length = max(0, payload_length - slip_residue_count) if shifted else 0
     return {
         "clean_rna": clean_rna,
         "peptide": peptide,
         "payload_length": payload_length,
+        "shifted_length": shifted_length,
         "shifted": shifted,
         "slip_site": slip_site,
         "steps": steps,
@@ -99,22 +122,40 @@ def run_cohort(
     min_payload_len: int,
     trials: int,
     seed: int,
-) -> dict[str, float]:
+    length_mode: str = "total",
+) -> dict[str, Any]:
+    """Monte Carlo cohort.
+
+    length_mode defaults to "total" so existing callers get the original
+    numbers. Pass "post_slip" to count only the shifted-frame part.
+    """
+    if length_mode not in LENGTH_MODES:
+        raise ValueError(f"length_mode must be one of {LENGTH_MODES}")
     rng = random.Random(seed)
     triggered = 0
     shifted_count = 0
     lengths: list[int] = []
+    shifted_lengths: list[int] = []
 
     for _ in range(trials):
         res = translate_with_frameshift(rna, slip_prob, slippery_multiplier, rng)
+        length = res["shifted_length"] if length_mode == "post_slip" else res["payload_length"]
         if res["shifted"]:
             shifted_count += 1
-        if res["shifted"] and res["payload_length"] >= min_payload_len:
+        if res["shifted"] and length >= min_payload_len:
             triggered += 1
         lengths.append(res["payload_length"])
+        shifted_lengths.append(res["shifted_length"])
 
     return {
         "activation_rate": triggered / trials,
         "shift_rate": shifted_count / trials,
         "avg_length": sum(lengths) / len(lengths) if lengths else 0.0,
+        "avg_shifted_length": sum(shifted_lengths) / len(shifted_lengths) if shifted_lengths else 0.0,
+        "trials": trials,
+        "triggered_count": triggered,
+        "shifted_count": shifted_count,
+        "activation_ci": wilson_ci(triggered, trials),
+        "shift_ci": wilson_ci(shifted_count, trials),
+        "length_mode": length_mode,
     }
